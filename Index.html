@@ -1,0 +1,174 @@
+import React, { useEffect, useState } from "react"; import { motion } from "framer-motion"; import { Check, Plus, Trash, Calendar, Sun, Moon } from "lucide-react";
+
+// Genius Daily Assistant - Single-file React component // - Tailwind classes used for styling (assumes Tailwind is configured) // - Uses localStorage for persistence // - Default tasks and weekly tracker based on the user's daily action plan
+
+export default function GeniusDailyApp() { const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const defaultChecklist = [ { id: "warmup", title: "10-min Curiosity Warm-up", minutes: 10, hint: "Ask 3 curiosity questions" }, { id: "break_parts", title: "Break-Into-Parts Method", minutes: 5, hint: "Cause / Effect / Countermeasure" }, { id: "pattern", title: "Pattern Noticing", minutes: 5, hint: "Look for repeating issues" }, { id: "reflection", title: "2-min Reflection After Task", minutes: 2, hint: "What went well / wrong" }, { id: "5why", title: "Ask Why ×3 (Mini Root Cause)", minutes: 2, hint: "Simple root cause check" }, { id: "microlearn", title: "Learn 1 Tiny Concept", minutes: 10, hint: "Micro-learning: 10 min" }, { id: "teachback", title: "Teach Back (2 lines)", minutes: 2, hint: "Explain simply" }, { id: "evening_reset", title: "Evening Mind Reset", minutes: 5, hint: "Review and plan tomorrow" } ];
+
+const [tasks, setTasks] = useState(() => { try { const raw = localStorage.getItem("gda_tasks_v1"); return raw ? JSON.parse(raw) : defaultChecklist.map(t => ({ ...t, done: false })); } catch (e) { return defaultChecklist.map(t => ({ ...t, done: false })); } });
+
+const [notes, setNotes] = useState(() => { return JSON.parse(localStorage.getItem("gda_notes_v1") || "{}"); });
+
+const [selectedDay, setSelectedDay] = useState(() => { return localStorage.getItem("gda_selectedDay_v1") || getTodayKey(); });
+
+const [weekly, setWeekly] = useState(() => { try { return JSON.parse(localStorage.getItem("gda_weekly_v1") || "{}"); } catch (e) { return {}; } });
+
+const [customTasks, setCustomTasks] = useState(() => { try { return JSON.parse(localStorage.getItem("gda_customTasks_v1") || "[]"); } catch (e) { return []; } });
+
+const [dark, setDark] = useState(() => localStorage.getItem("gda_dark_v1") === "1");
+
+useEffect(() => { localStorage.setItem("gda_tasks_v1", JSON.stringify(tasks)); }, [tasks]);
+
+useEffect(() => { localStorage.setItem("gda_notes_v1", JSON.stringify(notes)); }, [notes]);
+
+useEffect(() => { localStorage.setItem("gda_weekly_v1", JSON.stringify(weekly)); }, [weekly]);
+
+useEffect(() => { localStorage.setItem("gda_customTasks_v1", JSON.stringify(customTasks)); }, [customTasks]);
+
+useEffect(() => { localStorage.setItem("gda_selectedDay_v1", selectedDay); }, [selectedDay]);
+
+useEffect(() => { localStorage.setItem("gda_dark_v1", dark ? "1" : "0"); }, [dark]);
+
+function getTodayKey(date = new Date()) { return date.toISOString().slice(0, 10); // YYYY-MM-DD }
+
+function toggleTask(index) { const copy = [...tasks]; copy[index].done = !copy[index].done; setTasks(copy); }
+
+function addCustomTask(title) { if (!title || !title.trim()) return; const t = { id: custom_${Date.now()}, title: title.trim(), minutes: 5, done: false }; setCustomTasks(prev => [t, ...prev]); }
+
+function removeCustomTask(id) { setCustomTasks(prev => prev.filter(t => t.id !== id)); }
+
+function saveDayProgress(dayKey) { const saved = { date: dayKey, tasks: [...tasks, ...customTasks].map(t => ({ id: t.id, title: t.title, done: t.done })), notes: notes[dayKey] || "", percent: Math.round((([...tasks, ...customTasks].filter(t => t.done).length) / ([...tasks, ...customTasks].length || 1)) * 100) }; setWeekly(prev => ({ ...prev, [dayKey]: saved })); // Reset today's done flags for fresh start if user wants }
+
+function loadDayProgress(dayKey) { const data = weekly[dayKey]; if (!data) return false; const mapping = {}; data.tasks.forEach(t => mapping[t.id] = t.done); // apply to tasks setTasks(prev => prev.map(t => ({ ...t, done: !!mapping[t.id] }))); setCustomTasks(prev => prev.map(t => ({ ...t, done: !!mapping[t.id] }))); setNotes(prev => ({ ...prev, [dayKey]: data.notes })); setSelectedDay(dayKey); return true; }
+
+function clearToday() { setTasks(prev => prev.map(t => ({ ...t, done: false }))); setCustomTasks(prev => prev.map(t => ({ ...t, done: false }))); }
+
+function exportCSV() { const rows = [["date", "taskId", "title", "done"]]; Object.keys(weekly).forEach(k => { weekly[k].tasks.forEach(t => rows.push([k, t.id, t.title, t.done ? "1" : "0"])); }); const csv = rows.map(r => r.map(c => "${(String(c)).replace(/"/g, '""')}").join(",")).join("\n"); const blob = new Blob([csv], { type: "text/csv" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "gda-weekly-export.csv"; a.click(); URL.revokeObjectURL(url); }
+
+function toggleCustomDone(idx) { setCustomTasks(prev => prev.map((t, i) => i === idx ? { ...t, done: !t.done } : t)); }
+
+function quickSaveToday() { saveDayProgress(getTodayKey()); }
+
+// derived const totalTasks = tasks.length + customTasks.length; const doneCount = tasks.filter(t => t.done).length + customTasks.filter(t => t.done).length; const percent = Math.round((doneCount / (totalTasks || 1)) * 100);
+
+return ( <div className={dark ? "min-h-screen bg-slate-900 text-slate-100" : "min-h-screen bg-gray-50 text-slate-900"}> <div className="max-w-5xl mx-auto p-6"> <header className="flex items-center justify-between mb-6"> <div> <h1 className="text-3xl font-extrabold">Genius Daily Assistant</h1> <p className="text-sm opacity-80">Daily checklist + weekly improvement tracker</p> </div> <div className="flex items-center gap-3"> <button onClick={() => setDark(d => !d)} className="p-2 rounded-lg border">{dark ? <Sun size={18}/> : <Moon size={18}/>}</button> <button onClick={exportCSV} className="px-3 py-2 bg-indigo-600 text-white rounded-lg">Export CSV</button> </div> </header>
+
+<main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Left: Today */}
+      <section className="col-span-2 bg-white/5 rounded-2xl p-4 shadow-lg">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-xl font-semibold">Today • {getTodayKey()}</h2>
+            <p className="text-sm opacity-70">Completion: {percent}% • {doneCount}/{totalTasks} items</p>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={quickSaveToday} className="px-3 py-1 rounded-lg border">Save Day</button>
+            <button onClick={clearToday} className="px-3 py-1 rounded-lg border">Clear</button>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          {/* Core tasks */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {tasks.map((t, i) => (
+              <motion.div key={t.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="p-3 rounded-xl border bg-white/6 flex items-start gap-3">
+                <button onClick={() => toggleTask(i)} className={`p-2 rounded-md border ${t.done ? 'bg-green-600 text-white' : ''}`}>
+                  <Check size={16} />
+                </button>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-medium">{t.title}</h3>
+                    <span className="text-xs opacity-60">{t.minutes}m</span>
+                  </div>
+                  <p className="text-sm opacity-60">{t.hint}</p>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+
+          {/* Custom tasks */}
+          <div>
+            <h4 className="font-semibold mb-2">Custom Tasks</h4>
+            <AddCustom onAdd={addCustomTask} />
+            <div className="mt-2 space-y-2">
+              {customTasks.map((c, idx) => (
+                <div key={c.id} className="flex items-center gap-2 p-2 rounded-md border bg-white/3">
+                  <input checked={!!c.done} onChange={() => toggleCustomDone(idx)} type="checkbox" className="w-4 h-4" />
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm">{c.title}</div>
+                      <div className="text-xs opacity-70">{c.minutes}m</div>
+                    </div>
+                  </div>
+                  <button onClick={() => removeCustomTask(c.id)} className="p-1 rounded hover:bg-white/5"><Trash size={14} /></button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Notes */}
+          <div>
+            <h4 className="font-semibold mb-2">Notes for the day</h4>
+            <textarea value={notes[getTodayKey()] || ""} onChange={e => setNotes(prev => ({ ...prev, [getTodayKey()]: e.target.value }))} rows={4} className="w-full rounded-md p-2 bg-transparent border" placeholder="Short notes, insights, things to try tomorrow..."></textarea>
+          </div>
+        </div>
+      </section>
+
+      {/* Right: Weekly tracker */}
+      <aside className="bg-white/5 rounded-2xl p-4 shadow-lg">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-semibold">Weekly Tracker</h3>
+          <div className="text-sm opacity-70">Selected: {selectedDay}</div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="grid grid-cols-7 gap-2">
+            {DAYS.map((d, i) => {
+              // compute date key for current week (Mon-Sun)
+              const monday = getMonday(new Date());
+              const dayDate = new Date(monday);
+              dayDate.setDate(monday.getDate() + i);
+              const key = getTodayKey(dayDate);
+              const data = weekly[key];
+              const fill = data ? data.percent : 0;
+              return (
+                <button key={d} onClick={() => { setSelectedDay(key); loadDayProgress(key); }} className="p-2 rounded-lg border flex flex-col items-center gap-1">
+                  <div className="text-xs opacity-80">{d}</div>
+                  <div className="text-sm font-medium">{new Date(key).getDate()}</div>
+                  <div className="text-xs opacity-60">{data ? `${fill}%` : "—"}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t">
+            <h4 className="font-semibold">Day Summary</h4>
+            <p className="text-sm opacity-70">{weekly[selectedDay] ? `${weekly[selectedDay].percent}% complete — ${weekly[selectedDay].tasks.filter(t=>t.done).length}/${weekly[selectedDay].tasks.length}` : 'No saved data for this day yet.'}</p>
+
+            <div className="mt-3 flex gap-2">
+              <button onClick={() => { saveDayProgress(selectedDay); }} className="px-3 py-1 rounded-lg border">Save to Day</button>
+              <button onClick={() => { if (loadDayProgress(selectedDay)) alert('Loaded day progress'); else alert('No saved data for this day'); }} className="px-3 py-1 rounded-lg border">Load</button>
+              <button onClick={() => { setWeekly({}); localStorage.removeItem('gda_weekly_v1'); }} className="px-3 py-1 rounded-lg border text-red-500">Clear Weekly</button>
+            </div>
+          </div>
+        </div>
+
+      </aside>
+    </main>
+
+    <footer className="mt-6 text-sm opacity-70">
+      <div className="flex items-center justify-between">
+        <div>Tips: Use the <strong>Teach Back</strong> and <strong>Micro-learn</strong> slots to lock learning into memory.</div>
+        <div className="opacity-80">Made for quick daily habit building</div>
+      </div>
+    </footer>
+
+  </div>
+</div>
+
+); }
+
+function getMonday(d) { const date = new Date(d); const day = date.getDay(); const diff = date.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday return new Date(date.setDate(diff)); }
+
+function AddCustom({ onAdd }) { const [v, setV] = useState(""); return ( <div className="flex gap-2"> <input value={v} onChange={e => setV(e.target.value)} className="flex-1 p-2 rounded-md border bg-transparent" placeholder="Add custom task (e.g. inspect jig loading)" /> <button onClick={() => { onAdd(v); setV(""); }} className="px-3 py-2 bg-emerald-600 text-white rounded-md"> <Plus size={14} /> Add</button> </div> ); }
